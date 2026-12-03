@@ -23,7 +23,7 @@ jobs:
       with:
         submodules: 'recursive'
         fetch-depth: 1
-        ref: inject_s
+        ref: ${{ github.ref_name }}
 
     - name: Set up JDK
       uses: actions/setup-java@v6
