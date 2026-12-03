@@ -223,6 +223,16 @@ const char *overrideFor(const Config &config, std::string_view name) {
     if (name == "ro.product.model") {
         return mapValue(config, "MODEL");
     }
+    // A keybox provisioned for another OEM states its manufacturer in the authenticated RKP
+    // provisioning record. The attestation identity follows that record; these two properties must
+    // follow it in the processes that compare them, or the four-way check sees a mismatch.
+    if (name == "ro.product.manufacturer") {
+        return mapValue(config, "MANUFACTURER");
+    }
+    if (name == "ro.product.manufacturer_for_attestation") {
+        const char *specific = mapValue(config, "MANUFACTURER_FOR_ATTESTATION");
+        return specific != nullptr ? specific : mapValue(config, "MANUFACTURER");
+    }
     if (name == "ro.build.version.security_patch") {
         return config.securityPatch.empty() ? nullptr : config.securityPatch.c_str();
     }

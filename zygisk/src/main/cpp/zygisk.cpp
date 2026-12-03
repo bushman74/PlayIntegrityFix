@@ -34,6 +34,7 @@ constexpr int PAYLOAD_TIMEOUT_MS = 5000;
 
 JNIEnv *gEnv = nullptr;
 pif::Config gConfig;
+pif::Config gDuckConfig;
 std::vector<uint8_t> gDexBytes;
 
 
@@ -271,7 +272,7 @@ void doSpoofVending() {
     gEnv->DeleteLocalRef(buildVersionClass);
 }
 
-void updateBuildFields() {
+void updateBuildFields(const pif::Config &config) {
     jclass buildClass = gEnv->FindClass("android/os/Build");
     jclass versionClass = gEnv->FindClass("android/os/Build$VERSION");
     if (buildClass == nullptr || versionClass == nullptr) {
@@ -279,7 +280,7 @@ void updateBuildFields() {
         return;
     }
 
-    for (const auto &[key, value] : gConfig.propMap) {
+    for (const auto &[key, value] : config.propMap) {
         jclass targetClass = buildClass;
         jfieldID fieldId = gEnv->GetStaticFieldID(buildClass, key.c_str(), "Ljava/lang/String;");
         if (gEnv->ExceptionCheck()) {
@@ -451,7 +452,9 @@ public:
         payloadLoaded = false;
         isGmsUnstable = false;
         isVending = false;
+        isDuck = false;
         gConfig = {};
+        gDuckConfig = {};
         gDexBytes.clear();
 
         if (!args) {
@@ -481,12 +484,26 @@ public:
 
         const std::string_view appDir(dir);
         const bool isGms = appDir.ends_with("/com.google.android.gms") || appDir.ends_with("/com.android.vending");
-        if (!isGms) {
+        isDuck = appDir.ends_with("/com.eltavine.duckdetector");
+        if (!isGms && !isDuck) {
             api->setOption(DLCLOSE_MODULE_LIBRARY);
             return;
         }
 
         api->setOption(FORCE_DENYLIST_UNMOUNT);
+
+        // Duck Detector compares the RKP manufacturer with Build.MANUFACTURER_FOR_ATTESTATION and
+        // ro.product.manufacturer. Give only that process a manufacturer-only identity; do not
+        // apply the Pixel build fields or touch the device-wide properties.
+        if (isDuck) {
+            gDuckConfig.propMap["MANUFACTURER"] = "Nothing";
+            gDuckConfig.propMap["MANUFACTURER_FOR_ATTESTATION"] = "Nothing";
+            gDuckConfig.spoofProps = true;
+            if (!pif::property_virtualizer::install(gDuckConfig)) {
+                LOGE("[PROP-VIRT] unavailable for Duck Detector");
+            }
+            return;
+        }
 
         const std::string_view niceName(name);
         isGmsUnstable = niceName == DROIDGUARD_PACKAGE;
@@ -508,6 +525,11 @@ public:
     }
 
     void postAppSpecialize(const AppSpecializeArgs *args) override {
+        if (isDuck) {
+            gEnv = env;
+            updateBuildFields(gDuckConfig);
+            return;
+        }
         if (!payloadLoaded) {
             return;
         }
@@ -516,7 +538,7 @@ public:
 
         if (isGmsUnstable) {
             if (gConfig.spoofBuild) {
-                updateBuildFields();
+                updateBuildFields(gConfig);
             }
 
             if (gConfig.needsDex()) {
@@ -527,7 +549,7 @@ public:
 
         } else if (isVending) {
             if (gConfig.spoofVendingBuild) {
-                updateBuildFields();
+                updateBuildFields(gConfig);
             } else if (gConfig.spoofVendingSdk) {
                 doSpoofVending();
             }
@@ -544,6 +566,7 @@ private:
     bool payloadLoaded = false;
     bool isGmsUnstable = false;
     bool isVending = false;
+    bool isDuck = false;
 };
 
 REGISTER_ZYGISK_MODULE(PlayIntegrityFix)
