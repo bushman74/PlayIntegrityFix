@@ -528,6 +528,9 @@ public:
         if (isDuck) {
             gEnv = env;
             updateBuildFields(gDuckConfig);
+            // The property mappings are private and survive this unload. Do not leave the zygisk
+            // module mapped in Duck Detector's process: its Memory detector reads /proc/self/maps.
+            api->setOption(DLCLOSE_MODULE_LIBRARY);
             return;
         }
         if (!payloadLoaded) {
