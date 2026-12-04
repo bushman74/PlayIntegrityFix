@@ -34,7 +34,6 @@ constexpr int PAYLOAD_TIMEOUT_MS = 5000;
 
 JNIEnv *gEnv = nullptr;
 pif::Config gConfig;
-pif::Config gDuckConfig;
 std::vector<uint8_t> gDexBytes;
 
 
@@ -452,9 +451,7 @@ public:
         payloadLoaded = false;
         isGmsUnstable = false;
         isVending = false;
-        isDuck = false;
         gConfig = {};
-        gDuckConfig = {};
         gDexBytes.clear();
 
         if (!args) {
@@ -484,26 +481,12 @@ public:
 
         const std::string_view appDir(dir);
         const bool isGms = appDir.ends_with("/com.google.android.gms") || appDir.ends_with("/com.android.vending");
-        isDuck = appDir.ends_with("/com.eltavine.duckdetector");
-        if (!isGms && !isDuck) {
+        if (!isGms) {
             api->setOption(DLCLOSE_MODULE_LIBRARY);
             return;
         }
 
         api->setOption(FORCE_DENYLIST_UNMOUNT);
-
-        // Duck Detector compares the RKP manufacturer with Build.MANUFACTURER_FOR_ATTESTATION and
-        // ro.product.manufacturer. Give only that process a manufacturer-only identity; do not
-        // apply the Pixel build fields or touch the device-wide properties.
-        if (isDuck) {
-            gDuckConfig.propMap["MANUFACTURER"] = "Nothing";
-            gDuckConfig.propMap["MANUFACTURER_FOR_ATTESTATION"] = "Nothing";
-            gDuckConfig.spoofProps = true;
-            if (!pif::property_virtualizer::install(gDuckConfig)) {
-                LOGE("[PROP-VIRT] unavailable for Duck Detector");
-            }
-            return;
-        }
 
         const std::string_view niceName(name);
         isGmsUnstable = niceName == DROIDGUARD_PACKAGE;
@@ -525,14 +508,6 @@ public:
     }
 
     void postAppSpecialize(const AppSpecializeArgs *args) override {
-        if (isDuck) {
-            gEnv = env;
-            updateBuildFields(gDuckConfig);
-            // The property mappings are private and survive this unload. Do not leave the zygisk
-            // module mapped in Duck Detector's process: its Memory detector reads /proc/self/maps.
-            api->setOption(DLCLOSE_MODULE_LIBRARY);
-            return;
-        }
         if (!payloadLoaded) {
             return;
         }
@@ -569,7 +544,6 @@ private:
     bool payloadLoaded = false;
     bool isGmsUnstable = false;
     bool isVending = false;
-    bool isDuck = false;
 };
 
 REGISTER_ZYGISK_MODULE(PlayIntegrityFix)
